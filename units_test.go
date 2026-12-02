@@ -1,0 +1,129 @@
+package brewless
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestSplitReadsQuotesAsAShellDoes(t *testing.T) {
+	cases := map[string][]string{
+		`migrate --force`:          {"migrate", "--force"},
+		`app:x 'a b' "c \"d\" \e"`: {"app:x", "a b", `c "d" \e`},
+		`a\ b`:                     {"a b"},
+		`''`:                       {""},
+	}
+	for line, expected := range cases {
+		if got, err := Split(line); err != nil || !slices.Equal(got, expected) {
+			t.Errorf("%s: %q %v", line, got, err)
+		}
+	}
+	for _, broken := range []string{`'open`, `"open`, `end\`} {
+		if _, err := Split(broken); err == nil {
+			t.Errorf("%s split", broken)
+		}
+	}
+}
+
+func TestTheNameIsReadAsItRuns(t *testing.T) {
+	for line, expected := range map[string]string{
+		"php artisan migrate:fresh": "migrate:fresh",
+		`-v "migrate:fresh"`:        "migrate:fresh",
+		`mi"grate:fre"sh`:           "migrate:fresh",
+		"artisanal":                 "artisanal",
+		"--help":                    "",
+	} {
+		if got, _ := Name(line); got != expected {
+			t.Errorf("%s: %q", line, got)
+		}
+	}
+}
+
+func TestOutputIsCutOffAsStrLimitDoes(t *testing.T) {
+	long := strings.Repeat("é", OutputLimit) + "  tail"
+	if got := Limit(long); got != strings.Repeat("é", OutputLimit)+"..." {
+		t.Fatalf("%d", len(got))
+	}
+	if Limit("short") != "short" {
+		t.Fatal("short")
+	}
+}
+
+func TestTheVisitorStandsHopsFromTheEnd(t *testing.T) {
+	for chain, expected := range map[string]string{
+		"203.0.113.7, 198.51.100.20, 100.64.0.1": "203.0.113.7",
+		"6.6.6.6, 203.0.113.7, 198.51.100.20":    "203.0.113.7",
+		"198.51.100.20":                          "",
+		"":                                       "",
+	} {
+		address, known := VisitorAddress(chain, 2)
+		if (expected == "" && known) || (expected != "" && address.String() != expected) {
+			t.Errorf("%s: %v %v", chain, address, known)
+		}
+	}
+}
+
+func TestTheContainerAddressIsRecognised(t *testing.T) {
+	for host, expected := range map[string]bool{
+		"shop-abc.functions.fnc.fr-par.scw.cloud":      true,
+		"shop-abc.functions.fnc.fr-par.scw.cloud:443":  true,
+		"a.b.functions.fnc.fr-par.scw.cloud":           false,
+		"shop.functions.fnc.frpar.scw.cloud":           false,
+		"shop.functions.fnc.fr-par.scw.cloud.evil.com": false,
+	} {
+		if IsContainerAddress(host) != expected {
+			t.Errorf("%s", host)
+		}
+	}
+}
+
+func TestTheEdgeHostIsOneOfTheDomains(t *testing.T) {
+	domains := []string{"example.com"}
+	for named, expected := range map[string]string{
+		"example.com":      "example.com",
+		"WWW.Example.com":  "www.example.com",
+		"badexample.com":   "",
+		"example.com.evil": "",
+		"exa mple.com":     "",
+		"example.com:443":  "",
+	} {
+		if got := EdgeHost(named, domains); got != expected {
+			t.Errorf("%s: %q", named, got)
+		}
+	}
+}
+
+func TestTheConfigurationIsReadAsThePHPPackageReadsIt(t *testing.T) {
+	env := map[string]string{
+		"BREWLESS_EDGE_SECRET":          "a",
+		"BREWLESS_EDGE_SECRET_PREVIOUS": "a",
+		"BREWLESS_EDGE_CACHE":           "5m",
+		"BREWLESS_EDGE_HOPS":            "-1",
+		"BREWLESS_REQUIRE_EDGE":         "yes",
+	}
+	config := ConfigFromEnv(func(key string) (string, bool) { value, set := env[key]; return value, set }, "https://Proef.example.test:8443/x")
+
+	if len(config.EdgeSecrets) != 1 || config.EdgeCache != 5 || config.EdgeHops != 0 || !config.RequiresEdge() || !slices.Equal(config.Domains, []string{"proef.example.test"}) || !config.OnBrewless() {
+		t.Fatalf("%+v", config)
+	}
+	if !config.IsPreview("shop-x.brewless.dev") || config.IsPreview("brewless.dev") {
+		t.Fatal("preview")
+	}
+	if hosts := TrustedHosts(config, "https://proef.example.test"); !slices.Contains(hosts, "*.functions.fnc.fr-par.scw.cloud") || !slices.Contains(hosts, "*.proef.example.test") {
+		t.Fatalf("%v", hosts)
+	}
+}
+
+func TestOnlyAnAnswerForEverybodyIsKept(t *testing.T) {
+	header := http.Header{"Vary": {"Accept-Encoding"}}
+	if !SameForEverybody(200, header, false) || SameForEverybody(200, header, true) || SameForEverybody(500, header, false) {
+		t.Fatal("status or cookie")
+	}
+	if SameForEverybody(200, http.Header{"Vary": {"Cookie"}}, false) || SameForEverybody(200, http.Header{"Cache-Control": {"private"}}, false) {
+		t.Fatal("vary or own cache-control")
+	}
+	if Identifies("x-brewless-edge") || !Identifies("x-auth-token") || !Identifies("x-inertia") {
+		t.Fatal("identifies")
+	}
+}
