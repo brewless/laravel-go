@@ -2,9 +2,11 @@ package brewless
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -54,6 +56,11 @@ func application(t *testing.T, env map[string]string, open bool) *laravel.App {
 
 					return web.JSON(map[string]any{"host": r.Host, "ip": r.IP(), "secure": r.IsSecure(), "url": self, "edge": IsFromEdge(r)})
 				}).Name("hello")
+				route.Post("/", func(r *web.Request) *web.Response {
+					read, _ := io.ReadAll(r.Body)
+
+					return web.Text("the application read " + strconv.Itoa(len(read)) + " bytes")
+				})
 			},
 			Health: "/up",
 		},
@@ -281,8 +288,9 @@ func TestReleaseCommandsRunAsTheApplicationsOwnBinary(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"ran $*\"\n[ \"$1\" = broken ] && exit 3\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	previous := executable
 	executable = func() (string, error) { return script, nil }
-	t.Cleanup(func() { executable = os.Executable })
+	t.Cleanup(func() { executable = previous })
 
 	app := application(t, nil, true)
 	run := func(body string) (int, map[string]any) {

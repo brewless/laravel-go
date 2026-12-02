@@ -58,6 +58,9 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	hosts := TrustedHosts(config, app.Config().App.URL)
 	health := "/up"
 
+	// Mail over SMTP, as Scaleway Transactional Email takes it: MAIL_MAILER=smtp.
+	app.Mailer(MailerName, SMTPFromEnv(os.LookupEnv))
+
 	app.Middleware(func(m *laravel.Middleware) {
 		// In production the framework answers only for the host of APP_URL and
 		// its subdomains. On Brewless the application answers for every domain

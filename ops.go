@@ -49,19 +49,27 @@ type OpsRoutes struct {
 
 // Handle implements web.Middleware.
 func (m OpsRoutes) Handle(r *web.Request, next web.Next) *web.Response {
-	if m.Config.OpsSecret == "" || !IsOpsPath(r.URL.Path) {
+	post := r.Method == http.MethodPost
+	trigger := post && r.URL.Path == "/"
+	if m.Config.OpsSecret == "" || (!trigger && !IsOpsPath(r.URL.Path)) {
 		return next(r)
 	}
 
+	// The secret comes in a header (a release) or in the JSON body (a trigger
+	// of the provider can only send a body). A form posted to the root of the
+	// application is the application's own and is left unread.
 	given := r.Header.Get(OpsSecretHeader)
 	var body map[string]any
-	if r.Method == http.MethodPost && r.Body != nil {
-		read, err := io.ReadAll(io.LimitReader(r.Body, maxOpsBody))
+	if post && r.Body != nil && (given != "" || !trigger || !isForm(r)) {
+		read, err := io.ReadAll(io.LimitReader(r.Body, maxOpsBody+1))
 		if err != nil {
 			return next(r)
 		}
-		r.Body = io.NopCloser(bytes.NewReader(read))
-		_ = json.Unmarshal(read, &body)
+		// Whatever is not read is still there for the application.
+		r.Body = readCloser{io.MultiReader(bytes.NewReader(read), r.Body), r.Body}
+		if len(read) <= maxOpsBody {
+			_ = json.Unmarshal(read, &body)
+		}
 		if given == "" {
 			given, _ = body["secret"].(string)
 		}
@@ -71,13 +79,32 @@ func (m OpsRoutes) Handle(r *web.Request, next web.Next) *web.Response {
 		return next(r)
 	}
 
+	ctx := r.Context()
 	switch path := strings.TrimRight(r.URL.Path, "/"); {
-	case r.Method == http.MethodPost && path == "/_ops/migrate":
-		return release(r.Context(), body)
-	case r.Method == http.MethodPost && path == "/_ops/command":
-		return command(r.Context(), body)
+	case post && path == "/_ops/migrate":
+		return release(ctx, body)
+	case post && path == "/_ops/command":
+		return command(ctx, body)
+	case post && path == "/_ops/schedule":
+		result, err := runSchedule(ctx)
+
+		return attempt(ctx, result, err)
+	case post && path == "/_ops/queue":
+		queues, refused := queuesOf(body)
+		if refused != nil {
+			return refused
+		}
+		result, err := workQueue(ctx, queues)
+
+		return attempt(ctx, result, err)
+	case post && path == "/_ops/queue/retry":
+		result, err := retryFailed(ctx)
+
+		return attempt(ctx, result, err)
 	case r.Method == http.MethodGet && path == "/_ops/status":
-		return status(r.Context(), m.Config)
+		return status(ctx, m.Config)
+	case post && path == "":
+		return triggerTask(ctx, body)
 	}
 
 	// A route the package does not have: the secret has done its job, the
@@ -85,6 +112,18 @@ func (m OpsRoutes) Handle(r *web.Request, next web.Next) *web.Response {
 	r.Header.Del(OpsSecretHeader)
 
 	return next(r.WithContext(context.WithValue(r.Context(), fromOps{}, true)))
+}
+
+// readCloser reads what was read again, then the rest, and closes the original body.
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+func isForm(r *web.Request) bool {
+	contentType := strings.ToLower(r.Header.Get("Content-Type"))
+
+	return strings.HasPrefix(contentType, "application/x-www-form-urlencoded") || strings.HasPrefix(contentType, "multipart/form-data")
 }
 
 // answer is an answer of the package itself: never kept by anything between
@@ -218,32 +257,70 @@ func doesNotSplit() map[string]any {
 	return map[string]any{"ok": true, "exit_code": 1, "output": "The command has a quote that never closes.", "seconds": 0.0, "refused": false}
 }
 
-// status answers GET /_ops/status in the keys of the PHP package. In this
-// version of the package nothing works the schedule or the queue yet
-// (BL-453, BL-454): the heartbeats are null and no job is counted.
-// `edge_secrets` says how many edge secrets the container holds, never which.
+// status answers GET /_ops/status: how the schedule and the queue are
+// doing, in the keys of the PHP package. Which jobs failed, not why: an error
+// can quote the data it failed on. `edge_secrets` says how many edge secrets
+// the container holds, never which.
+//
+// `schedule` names the moments the scheduler has to be called, so Brewless
+// calls the container only then. An application whose jobs wait on a queue
+// at the provider without being signed leaves `schedule` out, so Brewless
+// keeps looking in every minute; the moments are then listed under `tasks`.
 func status(ctx context.Context, config Config) *web.Response {
 	var release any
 	if config.Release != "" {
 		release = config.Release
 	}
 
-	return answer(http.StatusOK, map[string]any{
+	failed := failedJobs(ctx)
+	listed := make([]any, 0, min(len(failed), 20))
+	for _, job := range failed[:min(len(failed), 20)] {
+		listed = append(listed, failedJSON(job))
+	}
+
+	signs := signsJobs(ctx)
+	if signs {
+		workWhatWasLeft(ctx)
+	}
+
+	storage := storageOf(ctx)
+	body := map[string]any{
 		"ok":                 true,
 		"release":            release,
-		"schedule_heartbeat": nil,
-		"queue_heartbeat":    nil,
-		"jobs_waiting":       0,
-		"jobs_failed":        0,
-		"failed":             []any{},
-		"signed_jobs":        false,
+		"schedule_heartbeat": nullIfEmpty(LastBeat(storage, HeartbeatSchedule)),
+		"queue_heartbeat":    nullIfEmpty(LastBeat(storage, HeartbeatQueue)),
+		"jobs_waiting":       jobsWaiting(ctx),
+		"jobs_failed":        len(failed),
+		"failed":             listed,
+		"signed_jobs":        signs,
 		"edge_secrets":       len(config.EdgeSecrets),
 		"now":                Now(),
 		"package":            Module,
 		"package_version":    Version,
 		"framework":          "laravel-go",
 		"framework_version":  laravel.Version,
-	})
+	}
+
+	ran, err := RunCommand(ctx, "schedule:list --json")
+	if err != nil {
+		report(ctx, err)
+	} else if moments, ok := ScheduledMoments(ran.Output); ok && ran.ExitCode == 0 {
+		key := "schedule"
+		if _, settings := defaultConnection(ctx); settings.Driver == "sqs" && !signs {
+			key = "tasks"
+		}
+		body[key] = moments
+	}
+
+	return answer(http.StatusOK, body)
+}
+
+func nullIfEmpty(text string) any {
+	if text == "" {
+		return nil
+	}
+
+	return text
 }
 
 // report writes an error to the application's log, not to the answer.
