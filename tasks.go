@@ -336,9 +336,3 @@ func IsQueueName(name string) bool {
 func isAlphanumeric(b byte) bool {
 	return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
-
-// signsJobs says whether the application signs the jobs it queues, so a
-// queue at the provider may deliver them one by one.
-func signsJobs(context.Context) bool {
-	return false
-}

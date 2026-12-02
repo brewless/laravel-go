@@ -61,6 +61,9 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	// Mail over SMTP, as Scaleway Transactional Email takes it: MAIL_MAILER=smtp.
 	app.Mailer(MailerName, SMTPFromEnv(os.LookupEnv))
 
+	// Jobs on a queue Brewless gave are signed, so the queue can deliver them.
+	registerSignedQueue(app.Config(), app.QueueConnection)
+
 	app.Middleware(func(m *laravel.Middleware) {
 		// In production the framework answers only for the host of APP_URL and
 		// its subdomains. On Brewless the application answers for every domain

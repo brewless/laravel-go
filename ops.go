@@ -60,6 +60,7 @@ func (m OpsRoutes) Handle(r *web.Request, next web.Next) *web.Response {
 	// application is the application's own and is left unread.
 	given := r.Header.Get(OpsSecretHeader)
 	var body map[string]any
+	var raw []byte
 	if post && r.Body != nil && (given != "" || !trigger || !isForm(r)) {
 		read, err := io.ReadAll(io.LimitReader(r.Body, maxOpsBody+1))
 		if err != nil {
@@ -68,10 +69,20 @@ func (m OpsRoutes) Handle(r *web.Request, next web.Next) *web.Response {
 		// Whatever is not read is still there for the application.
 		r.Body = readCloser{io.MultiReader(bytes.NewReader(read), r.Body), r.Body}
 		if len(read) <= maxOpsBody {
+			raw = read
 			_ = json.Unmarshal(read, &body)
 		}
 		if given == "" {
 			given, _ = body["secret"].(string)
+		}
+	}
+
+	// A job the provider's queue trigger delivers carries no secret of ours,
+	// only the signature this application put on it. An application that
+	// signs no jobs is sent none, so there a post to / is its own.
+	if trigger && given == "" && signer != nil {
+		if envelope, availableAt, ok := readDelivery(raw); ok {
+			return receive(r.Context(), signer, raw, envelope, availableAt)
 		}
 	}
 
