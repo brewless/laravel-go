@@ -48,7 +48,7 @@ func Judge(envelope Envelope, keys []SigningKey, own []string, moment, maxAge in
 }
 
 // receive answers a delivered job.
-func receive(ctx context.Context, driver *SignedSQS, body []byte, envelope Envelope, availableAt int64) *web.Response {
+func receive(ctx context.Context, driver *SignedSQS, body []byte, envelope Envelope) *web.Response {
 	dropped := answer(http.StatusOK, map[string]any{"ok": false, "dropped": true})
 
 	if runs, reason := Judge(envelope, driver.keys, driver.own, unixNow(), JobMaxAge()); !runs {
@@ -81,9 +81,10 @@ func receive(ctx context.Context, driver *SignedSQS, body []byte, envelope Envel
 	defer cancel()
 	started := time.Now()
 
-	// A delay past what the queue takes: back on the queue for what is left, signed again.
+	// A delay past what the queue takes, as the signature holds it: back on
+	// the queue for what is left, signed again.
 	var result map[string]any
-	if wait := availableAt - unixNow(); wait > 0 {
+	if wait := envelope.AvailableAt - unixNow(); wait > 0 {
 		err = driver.send(ctx, envelope, time.Duration(wait)*time.Second)
 		result = map[string]any{"ok": err == nil, "job": nullIfEmpty(envelope.JobName()), "state": "delayed"}
 	} else {

@@ -126,11 +126,18 @@ func (d *SignedSQS) queueOr(name string) string {
 	return name
 }
 
-// send signs the envelope for now and puts it on its queue. The framework's
-// driver writes a delay past what the queue takes in its message, and puts
-// it back for what is left when it arrives early.
+// send signs the envelope for now and puts it on its queue. A delay past
+// what the queue takes is written in the envelope, under the signature: the
+// delivery puts the job back for what is left when it arrives early. The
+// framework's driver writes the same moment in its own message, which nobody
+// signs, so a delivery never reads it.
 func (d *SignedSQS) send(ctx context.Context, envelope Envelope, delay time.Duration) error {
-	envelope = envelope.Stamp(d.keys[0], unixNow())
+	now := unixNow()
+	envelope.AvailableAt = 0
+	if delay > MaxQueueDelay {
+		envelope.AvailableAt = now + int64(delay/time.Second)
+	}
+	envelope = envelope.Stamp(d.keys[0], now)
 
 	return d.inner.Push(ctx, envelope.Queue, envelope.Write(), delay)
 }
@@ -223,23 +230,21 @@ func (j *deliveredJob) Release(ctx context.Context, delay time.Duration) (bool, 
 }
 
 // frameworkMessage is the message the framework's sqs driver writes around
-// a payload.
+// a payload. Its available_at is left unread: nobody signs it.
 type frameworkMessage struct {
-	Payload     *string `json:"payload"`
-	Cached      bool    `json:"cached"`
-	AvailableAt int64   `json:"available_at"`
+	Payload *string `json:"payload"`
+	Cached  bool    `json:"cached"`
 }
 
 // readDelivery reads a message the trigger delivered: the framework's
 // message with a signed envelope inside. ok is false when it is not one.
-func readDelivery(body []byte) (envelope Envelope, availableAt int64, ok bool) {
+func readDelivery(body []byte) (envelope Envelope, ok bool) {
 	var message frameworkMessage
 	if json.Unmarshal(body, &message) != nil || message.Payload == nil || message.Cached {
-		return Envelope{}, 0, false
+		return Envelope{}, false
 	}
-	envelope, ok = ReadEnvelope([]byte(*message.Payload))
 
-	return envelope, message.AvailableAt, ok
+	return ReadEnvelope([]byte(*message.Payload))
 }
 
 // registerSignedQueue puts the signing driver in the place of the sqs

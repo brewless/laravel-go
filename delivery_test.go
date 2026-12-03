@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -202,15 +203,15 @@ func TestAFailedAttemptGoesBackSignedAgainAndCountsItsAttempts(t *testing.T) {
 		t.Fatalf("%d %v %d", code, body, len(sent))
 	}
 
-	again, _, ok := readDelivery([]byte(sent[1]))
-	original, _, _ := readDelivery([]byte(first))
+	again, ok := readDelivery([]byte(sent[1]))
+	original, _ := readDelivery([]byte(first))
 	if !ok || again.Attempts != 1 || again.Signature == original.Signature || again.Payload != original.Payload {
 		t.Fatalf("%+v", again)
 	}
 	if code, body := deliver(app, sent[1]); code != 200 || body["state"] != "retrying" {
 		t.Fatalf("second: %d %v", code, body)
 	}
-	third, _, _ := readDelivery([]byte(sqs.messages()[2]))
+	third, _ := readDelivery([]byte(sqs.messages()[2]))
 	if third.Attempts != 2 {
 		t.Fatalf("third %+v", third)
 	}
@@ -225,5 +226,43 @@ func TestAPostWithoutASignatureIsNoJob(t *testing.T) {
 		if ran.Load() != before || (body["ok"] == true) {
 			t.Errorf("%s: %d %v", message, code, body)
 		}
+	}
+}
+
+func TestAnUnsignedDelayDoesNotHoldAJobBack(t *testing.T) {
+	app, sqs := signingApplication(t, "production")
+	before := ran.Load()
+	queueJob(t, app, "/greet")
+
+	var message map[string]any
+	_ = json.Unmarshal([]byte(sqs.messages()[0]), &message)
+	message["available_at"] = unixNow() + 86400
+	changed, _ := json.Marshal(message)
+
+	code, body := deliver(app, string(changed))
+	if code != 200 || body["state"] == "delayed" || ran.Load() != before+1 || len(sqs.messages()) != 1 {
+		t.Fatalf("%d %v", code, body)
+	}
+}
+
+func TestASignedDelayGoesBackForWhatIsLeft(t *testing.T) {
+	app, sqs := signingApplication(t, "production")
+	before := ran.Load()
+
+	if err := signer.send(context.Background(), Envelope{Payload: `{"job":"later"}`, Queue: "shop-queue"}, 2*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	queued, ok := readDelivery([]byte(sqs.messages()[0]))
+	if !ok || queued.AvailableAt < unixNow()+7000 {
+		t.Fatalf("%+v", queued)
+	}
+
+	code, body := deliver(app, sqs.messages()[0])
+	if code != 200 || body["state"] != "delayed" || ran.Load() != before || len(sqs.messages()) != 2 {
+		t.Fatalf("%d %v", code, body)
+	}
+	again, held := readDelivery([]byte(sqs.messages()[1]))
+	if !held || again.AvailableAt != queued.AvailableAt || again.Payload != queued.Payload {
+		t.Fatalf("%+v", again)
 	}
 }

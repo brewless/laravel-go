@@ -81,8 +81,8 @@ func (m OpsRoutes) Handle(r *web.Request, next web.Next) *web.Response {
 	// only the signature this application put on it. An application that
 	// signs no jobs is sent none, so there a post to / is its own.
 	if trigger && given == "" && signer != nil {
-		if envelope, availableAt, ok := readDelivery(raw); ok {
-			return receive(r.Context(), signer, raw, envelope, availableAt)
+		if envelope, ok := readDelivery(raw); ok {
+			return receive(r.Context(), signer, raw, envelope)
 		}
 	}
 

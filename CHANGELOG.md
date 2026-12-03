@@ -15,3 +15,4 @@ The first release: a Laravel for Go application runs on Brewless with the same c
 - A mailer named `smtp` for Scaleway Transactional Email; a sign-in only goes over TLS or STARTTLS (BL-454).
 - Trust in the bunny.net edge with `BREWLESS_EDGE_SECRET`, `BREWLESS_REQUIRE_EDGE`, `Cache-Control` for the edge (`BREWLESS_EDGE_CACHE`) and trusted hosts.
 - CI runs the tests, `go vet`, `gofmt` and `govulncheck` on every push and every day (BL-459).
+- From the security review (BL-459): the delay of a delivered job is read only from under the signature, and a command line is read the way the binary reads it, so an unknown option before the name is refused instead of starting the web server.
