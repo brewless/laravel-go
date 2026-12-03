@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # A vulnerability found in a module after it was released shows up within a day.
+    - cron: '17 5 * * *'
+
+permissions:
+  contents: read
+
+# The checkout is taken by commit, not by tag, and the Go image by digest: a tag can be moved to
+# other code, a commit cannot.
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: go mod verify
+      - run: go vet ./...
+      - run: test -z "$(gofmt -l .)"
+      - run: go test ./...
+      # Known vulnerabilities in the code this module calls, in its dependencies and in Go itself.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
