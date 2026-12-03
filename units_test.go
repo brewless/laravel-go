@@ -32,7 +32,11 @@ func TestTheNameIsReadAsItRuns(t *testing.T) {
 		`-v "migrate:fresh"`:        "migrate:fresh",
 		`mi"grate:fre"sh`:           "migrate:fresh",
 		"artisanal":                 "artisanal",
-		"--help":                    "",
+		"--help":                    "help",
+		"--force inspire":           "",
+		"-- inspire":                "",
+		"--quiet -n inspire":        "inspire",
+		"-v=2 migrate:fresh":        "migrate:fresh",
 	} {
 		if got, _ := Name(line); got != expected {
 			t.Errorf("%s: %q", line, got)

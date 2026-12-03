@@ -126,16 +126,29 @@ func Split(command string) ([]string, error) {
 	return arguments, nil
 }
 
+// GlobalOptions are the options every command of Laravel for Go takes,
+// which may stand before the command's name.
+var GlobalOptions = []string{"q", "quiet", "v", "vv", "vvv", "verbose", "n", "no-interaction", "h", "help"}
+
 // Name is the name of a command as the console reads it: the first argument
-// that is not an option. Empty when the line names none.
+// that is not an option, read past the options every command takes only.
+// Help asked for first is help. Empty when the line names none, or when an
+// option of another kind comes first: the binary then serves HTTP.
 func Name(command string) (string, error) {
 	arguments, err := Split(WithoutArtisan(command))
 	if err != nil {
 		return "", err
 	}
 	for _, argument := range arguments {
+		if argument == "-h" || argument == "-help" || argument == "--help" {
+			return "help", nil
+		}
 		if !strings.HasPrefix(argument, "-") {
 			return argument, nil
+		}
+		option, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(argument, "-"), "-"), "=")
+		if !contains(GlobalOptions, option) {
+			return "", nil
 		}
 	}
 
