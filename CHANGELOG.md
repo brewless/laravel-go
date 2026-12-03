@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to `github.com/brewless/laravel-go`. Versions follow
+[semantic versioning](https://semver.org); before 1.0 a minor version may
+change how the package behaves.
+
+## 0.1.0 (2026-12-03)
+
+The first release: a Laravel for Go application runs on Brewless with the same contract as `brewless/laravel` and `brewless/laravel-rust`. Requires Go 1.27 and `go.laravel.com` v0.1.0.
+
+- `brewless.Run(bootstrap.Options())` starts the application with everything below.
+- `POST /_ops/migrate`, `POST /_ops/command` and `GET /_ops/status` behind `BREWLESS_OPS_SECRET`. Release commands run as the application's own binary, with a time and output limit; commands that never end or destroy data are refused (BL-453).
+- The schedule and the queue without a process that keeps running: `POST /_ops/schedule`, `POST /_ops/queue` (45 seconds at most), `POST /_ops/queue/retry`, and the provider's trigger posting `{"task": ...}` to `/` (BL-454).
+- Jobs on a queue Brewless gave are signed with HMAC-SHA256, delivered by the queue and run once (BL-453).
+- A mailer named `smtp` for Scaleway Transactional Email; a sign-in only goes over TLS or STARTTLS (BL-454).
+- Trust in the bunny.net edge with `BREWLESS_EDGE_SECRET`, `BREWLESS_REQUIRE_EDGE`, `Cache-Control` for the edge (`BREWLESS_EDGE_CACHE`) and trusted hosts.
+- CI runs the tests, `go vet`, `gofmt` and `govulncheck` on every push and every day (BL-459).
