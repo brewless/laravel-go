@@ -80,7 +80,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 
 		// Prepended in reverse: the edge first, then the ops routes, the edge
 		// alone when that was asked for, the edge cache.
-		m.Global.Prepend(CacheAtEdge{Seconds: config.EdgeCache})
+		m.Global.Prepend(CacheAtEdge{Seconds: config.EdgeCache, VaryQuery: config.EdgeVaryQuery, IgnoreQuery: config.EdgeIgnoreQuery})
 		if config.RequiresEdge() {
 			m.Global.Prepend(RequireEdge{Health: health})
 		}

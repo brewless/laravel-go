@@ -4,6 +4,10 @@ All notable changes to `github.com/brewless/laravel-go`. Versions follow
 [semantic versioning](https://semver.org); before 1.0 a minor version may
 change how the package behaves.
 
+## Unreleased
+
+- The edge cache knows `edge.vary_query` and `edge.ignore_query` (BL-530). Brewless gives them to the container as `BREWLESS_EDGE_VARY_QUERY` and `BREWLESS_EDGE_IGNORE_QUERY`, and `CacheAtEdge` no longer marks public an answer to a request whose query string the edge does not keep apart: a parameter `vary_query` does not name, one given twice, or a query string that is one parameter of `ignore_query` alone. Before, a page that showed such a parameter (a search term, a message) was kept under the address without it and given to every visitor of that address. The same rule as `brewless/laravel` 1.16.0.
+
 ## 0.1.0 (2026-12-03)
 
 The first release: a Laravel for Go application runs on Brewless with the same contract as `brewless/laravel` and `brewless/laravel-rust`. Requires Go 1.27 and `go.laravel.com` v0.1.0.

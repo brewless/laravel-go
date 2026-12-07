@@ -40,6 +40,13 @@ type Config struct {
 	// EdgeCache is how long the edge may keep a public answer, in seconds
 	// (BREWLESS_EDGE_CACHE, 3600; 0 turns it off).
 	EdgeCache int64
+	// EdgeVaryQuery are the query parameters the edge keeps a page under
+	// (BREWLESS_EDGE_VARY_QUERY, `-` for none); nil when Brewless gave none,
+	// and every parameter then counts.
+	EdgeVaryQuery []string
+	// EdgeIgnoreQuery are the parameters the edge keeps an address without
+	// when the query string is one of them alone (BREWLESS_EDGE_IGNORE_QUERY).
+	EdgeIgnoreQuery []string
 	// PreviewDomains are the test domains (BREWLESS_PREVIEW_DOMAINS).
 	PreviewDomains []string
 	// RequireEdge answers visitors only through the edge
@@ -76,6 +83,11 @@ func ConfigFromEnv(lookup func(string) (string, bool), appURL string) Config {
 		cache = max(phpInt(value), 0)
 	}
 
+	var vary []string
+	if value, set := lookup("BREWLESS_EDGE_VARY_QUERY"); set {
+		vary = queryNames(value)
+	}
+
 	preview := PreviewDomain
 	if value, set := lookup("BREWLESS_PREVIEW_DOMAINS"); set {
 		preview = value
@@ -87,15 +99,17 @@ func ConfigFromEnv(lookup func(string) (string, bool), appURL string) Config {
 	}
 
 	return Config{
-		Release:        text("RELEASE"),
-		OpsSecret:      text("BREWLESS_OPS_SECRET"),
-		EdgeSecrets:    secrets,
-		EdgeHops:       int(hops),
-		Domains:        listed(domains),
-		EdgeCache:      cache,
-		PreviewDomains: listed(preview),
-		RequireEdge:    isOn(text("BREWLESS_REQUIRE_EDGE")),
-		Environment:    text("BREWLESS_ENVIRONMENT"),
+		Release:         text("RELEASE"),
+		OpsSecret:       text("BREWLESS_OPS_SECRET"),
+		EdgeSecrets:     secrets,
+		EdgeHops:        int(hops),
+		Domains:         listed(domains),
+		EdgeCache:       cache,
+		EdgeVaryQuery:   vary,
+		EdgeIgnoreQuery: queryNames(text("BREWLESS_EDGE_IGNORE_QUERY")),
+		PreviewDomains:  listed(preview),
+		RequireEdge:     isOn(text("BREWLESS_REQUIRE_EDGE")),
+		Environment:     text("BREWLESS_ENVIRONMENT"),
 	}
 }
 
@@ -157,6 +171,22 @@ func listed(names string) []string {
 	}
 
 	return domains
+}
+
+// queryNames reads a list of query parameters as Brewless gives it:
+// comma-separated, case kept, and `-` for none. Never nil.
+func queryNames(value string) []string {
+	names := []string{}
+	if strings.TrimSpace(value) == "-" {
+		return names
+	}
+	for _, name := range strings.Split(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+
+	return names
 }
 
 // withoutPort drops a port from a host: `example.com:8443`, `[::1]:80`.
