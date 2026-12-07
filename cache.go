@@ -2,6 +2,7 @@ package brewless
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,14 +25,23 @@ var cacheable = []int{http.StatusOK, http.StatusMovedPermanently, http.StatusPer
 // s-maxage=<seconds>`, kept at the edge and never in a browser. A serverless
 // container sleeps only after a quiet spell; behind an edge that keeps
 // nothing, every visitor and every crawler wakes it.
+//
+// An answer to a request whose query string the edge does not keep apart is
+// never kept (QueryKeptApart): the edge would give it to everybody who asks
+// for the address without the parameter it showed.
 type CacheAtEdge struct {
 	Seconds int64
+	// VaryQuery are the parameters of `edge.vary_query`; nil when the file
+	// names none, and every parameter then counts.
+	VaryQuery []string
+	// IgnoreQuery are the parameters of `edge.ignore_query`.
+	IgnoreQuery []string
 }
 
 // Handle implements web.Middleware.
 func (m CacheAtEdge) Handle(r *web.Request, next web.Next) *web.Response {
 	read := m.Seconds > 0 && (r.Method == http.MethodGet || r.Method == http.MethodHead)
-	anonymous := read && Anonymous(r.Method, r.URL.Path, r.Header)
+	anonymous := read && Anonymous(r.Method, r.URL.Path, r.Header) && QueryKeptApart(r.URL.RawQuery, m.VaryQuery, m.IgnoreQuery)
 	res := next(r)
 	if !read {
 		return res
@@ -54,6 +64,50 @@ func (m CacheAtEdge) Handle(r *web.Request, next web.Next) *web.Response {
 
 		return nil
 	})
+}
+
+// QueryKeptApart says whether the edge keeps the answer to this query
+// string under an address of its own. Not when it leaves a parameter of it
+// out of the address it keeps a page under: one that vary does not name
+// (when vary is not nil), one given twice, or a query string that is one
+// parameter of ignore alone, which the edge matches as `ref=*` or `utm_*`
+// against the whole query string. The same rule as brewless/laravel 1.16.0.
+func QueryKeptApart(rawQuery string, vary, ignore []string) bool {
+	if rawQuery == "" {
+		return true
+	}
+	if !strings.Contains(rawQuery, "&") {
+		query := strings.ToLower(rawQuery)
+		for _, parameter := range ignore {
+			parameter = strings.ToLower(parameter)
+			if prefix, ok := strings.CutSuffix(parameter, "*"); ok {
+				if strings.HasPrefix(query, prefix) {
+					return false
+				}
+			} else if strings.HasPrefix(query, parameter+"=") {
+				return false
+			}
+		}
+	}
+	if vary == nil {
+		return true
+	}
+	seen := map[string]bool{}
+	for pair := range strings.SplitSeq(rawQuery, "&") {
+		if pair == "" {
+			continue
+		}
+		name, _, _ := strings.Cut(pair, "=")
+		if unescaped, err := url.QueryUnescape(name); err == nil {
+			name = unescaped
+		}
+		if !slices.Contains(vary, name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+
+	return true
 }
 
 // HeaderValue is what a kept answer says.

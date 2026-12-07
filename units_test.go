@@ -131,3 +131,48 @@ func TestOnlyAnAnswerForEverybodyIsKept(t *testing.T) {
 		t.Fatal("identifies")
 	}
 }
+
+func TestOnlyAQueryStringTheEdgeKeepsApartIsKept(t *testing.T) {
+	vary := []string{"repository", "page"}
+	ignore := []string{"ref", "utm_*"}
+	cases := []struct {
+		query        string
+		vary, ignore []string
+		kept         bool
+	}{
+		{"", vary, ignore, true},
+		{"q=x", nil, nil, true},
+		{"ref=directory&page=2", nil, nil, true},
+		{"repository=laravel&page=2", vary, nil, true},
+		{"q=x", vary, nil, false},
+		{"repository=laravel&q=x", vary, nil, false},
+		{"Page=2", vary, nil, false},
+		{"page=1&page=2", vary, nil, false},
+		{"page%5B%5D=1", vary, nil, false},
+		{"page=2", []string{}, nil, false},
+		{"ref=directory", nil, ignore, false},
+		{"utm_source=mail", nil, ignore, false},
+		{"REF=x", nil, ignore, false},
+		{"ref=directory&page=2", nil, ignore, true},
+		{"referrer=x", nil, ignore, true},
+	}
+	for _, c := range cases {
+		if got := QueryKeptApart(c.query, c.vary, c.ignore); got != c.kept {
+			t.Errorf("%q (vary %v, ignore %v): kept %v", c.query, c.vary, c.ignore, got)
+		}
+	}
+}
+
+func TestTheQueryListsAreReadAsBrewlessGivesThem(t *testing.T) {
+	config := ConfigFromEnv(func(key string) (string, bool) {
+		value, set := map[string]string{"BREWLESS_EDGE_VARY_QUERY": "-", "BREWLESS_EDGE_IGNORE_QUERY": "ref, utm_*"}[key]
+
+		return value, set
+	}, "")
+	if config.EdgeVaryQuery == nil || len(config.EdgeVaryQuery) != 0 || !slices.Equal(config.EdgeIgnoreQuery, []string{"ref", "utm_*"}) {
+		t.Fatalf("vary %#v, ignore %#v", config.EdgeVaryQuery, config.EdgeIgnoreQuery)
+	}
+	if unset := ConfigFromEnv(func(string) (string, bool) { return "", false }, ""); unset.EdgeVaryQuery != nil {
+		t.Fatalf("unset vary: %#v", unset.EdgeVaryQuery)
+	}
+}
