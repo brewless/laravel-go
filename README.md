@@ -19,4 +19,4 @@ What it adds to the application:
 
 The framework's ticks (`laravel.Options.Ticks`) keep running inside the process that serves requests: they look after that process's own memory, which a container that scales to zero takes with it.
 
-Status: pilot (BL-E22). Requires Go 1.27 and `go.laravel.com` v0.1.0.
+Status: pilot (BL-E22). Requires Go 1.27 and `go.laravel.com` v0.1.0 or newer; tested with v0.3.0.
