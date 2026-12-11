@@ -37,7 +37,7 @@ import (
 const Module = "github.com/brewless/laravel-go"
 
 // Version is the version of this module.
-const Version = "0.1.0"
+const Version = "0.2.1"
 
 // ContainerRegions are the regions Scaleway runs Serverless Containers in.
 var ContainerRegions = []string{"fr-par", "nl-ams", "pl-waw", "it-mil"}

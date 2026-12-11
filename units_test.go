@@ -2,6 +2,8 @@ package brewless
 
 import (
 	"net/http"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -174,5 +176,17 @@ func TestTheQueryListsAreReadAsBrewlessGivesThem(t *testing.T) {
 	}
 	if unset := ConfigFromEnv(func(string) (string, bool) { return "", false }, ""); unset.EdgeVaryQuery != nil {
 		t.Fatalf("unset vary: %#v", unset.EdgeVaryQuery)
+	}
+}
+
+func TestVersionIsTheNewestInTheChangelog(t *testing.T) {
+	changelog, err := os.ReadFile("CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newest := regexp.MustCompile(`(?m)^## (\d+\.\d+\.\d+) `).FindSubmatch(changelog)
+	if newest == nil || string(newest[1]) != Version {
+		t.Fatalf("Version is %s, the changelog's newest version is %s", Version, newest)
 	}
 }
