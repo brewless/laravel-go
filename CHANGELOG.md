@@ -4,8 +4,9 @@ All notable changes to `github.com/brewless/laravel-go`. Versions follow
 [semantic versioning](https://semver.org); before 1.0 a minor version may
 change how the package behaves.
 
-## Unreleased
+## 0.2.1 (2026-12-11)
 
+- `/_ops/status` reports `package_version` 0.2.1. Version 0.2.0 still said 0.1.0. A test now holds `Version` to the newest version in this changelog.
 - Built and tested against `go.laravel.com` v0.3.0, which `go.mod` now requires (BL-550). Nothing in the package changed for it: v0.3.0 drops maintenance mode, which the package never used, and changes the user and channel types of the application, not the routes, middleware and commands the package adds. Version 0.2.0 already runs on v0.3.0 when the application requires it.
 
 ## 0.2.0 (2026-12-07)
