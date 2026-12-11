@@ -4,7 +4,7 @@ All notable changes to `github.com/brewless/laravel-go`. Versions follow
 [semantic versioning](https://semver.org); before 1.0 a minor version may
 change how the package behaves.
 
-## Unreleased
+## 0.2.2 (2026-12-11)
 
 - `golang.org/x/net` v0.64.0 (GO-2026-7051, GO-2026-7052), and the tests run on Go 1.27.5, which fixes four vulnerabilities in the standard library that this module reaches (GO-2026-7037, -7038, -7039, -7049). An application gets the standard library fixes by building with Go 1.27.5 or newer.
 
