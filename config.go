@@ -14,6 +14,9 @@ const (
 	EdgeSecretHeader = "X-Brewless-Edge"
 	// EdgeHostHeader carries the hostname the visitor asked the edge for.
 	EdgeHostHeader = "Cdn-Host"
+	// OriginTokenHeader names the header in which the edge sends the token
+	// of a private web container (X-Auth-Token at Scaleway).
+	OriginTokenHeader = "X-Brewless-Origin-Token"
 )
 
 // PreviewDomain is the domain Brewless gives environments a test address
