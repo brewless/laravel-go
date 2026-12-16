@@ -190,3 +190,52 @@ func TestVersionIsTheNewestInTheChangelog(t *testing.T) {
 		t.Fatalf("Version is %s, the changelog's newest version is %s", Version, newest)
 	}
 }
+
+func TestTheEdgeTokenOfAPrivateOriginIsTakenOffAndThePageMayBeKept(t *testing.T) {
+	header := http.Header{}
+	header.Set(OriginTokenHeader, "X-Auth-Token")
+	header.Set("X-Auth-Token", "scaleway-secret-key")
+
+	DropOriginToken(header, true)
+
+	if header.Get("X-Auth-Token") != "" || header.Get(OriginTokenHeader) != "" {
+		t.Fatalf("the token reached the application: %v", header)
+	}
+	if !Anonymous(http.MethodGet, "/", header) {
+		t.Fatal("a page through a private origin is not kept at the edge")
+	}
+}
+
+func TestOnlyTheEdgeNamesItsTokenHeader(t *testing.T) {
+	cases := map[string]struct {
+		edge  bool
+		named string
+	}{
+		"without the secret": {false, "X-Auth-Token"},
+		"no marker":          {true, ""},
+		"a header it needs":  {true, "Cdn-Host"},
+		"a forwarded header": {true, "X-Forwarded-For"},
+		"not a header name":  {true, "not a header: name"},
+	}
+	for name, c := range cases {
+		header := http.Header{}
+		header.Set("X-Auth-Token", "a visitor's own")
+		header.Set("Cdn-Host", "shop.example")
+		header.Set("X-Forwarded-For", "203.0.113.7")
+		if c.named != "" {
+			header.Set(OriginTokenHeader, c.named)
+		}
+
+		DropOriginToken(header, c.edge)
+
+		if header.Get(OriginTokenHeader) != "" {
+			t.Fatalf("%s: the marker went further", name)
+		}
+		if header.Get("Cdn-Host") == "" || header.Get("X-Forwarded-For") == "" {
+			t.Fatalf("%s: a header the package needs was taken", name)
+		}
+		if name != "a header it needs" && name != "a forwarded header" && header.Get("X-Auth-Token") == "" {
+			t.Fatalf("%s: the visitor's own header was taken", name)
+		}
+	}
+}

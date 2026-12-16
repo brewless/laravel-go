@@ -4,6 +4,10 @@ All notable changes to `github.com/brewless/laravel-go`. Versions follow
 [semantic versioning](https://semver.org); before 1.0 a minor version may
 change how the package behaves.
 
+## 0.2.3 (2026-12-16)
+
+- A private web container's pages are kept at the edge again (BL-582). With `edge.private_origin` the edge sends Scaleway's token in `X-Auth-Token`, Scaleway passes it on, and `Identifies` read it as a header that names the caller, so no page was kept. The edge now names that header in `X-Brewless-Origin-Token`, and `TrustEdge` takes both off a request that carries the edge secret (`DropOriginToken`). Without the secret only the naming header goes; it can never name `Cdn-Host`, `Host`, `Cookie`, an `X-Forwarded-*` or an `X-Brewless-*` header.
+
 ## 0.2.2 (2026-12-11)
 
 - `golang.org/x/net` v0.64.0 (GO-2026-7051, GO-2026-7052), and the tests run on Go 1.27.5, which fixes four vulnerabilities in the standard library that this module reaches (GO-2026-7037, -7038, -7039, -7049). An application gets the standard library fixes by building with Go 1.27.5 or newer.

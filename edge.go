@@ -128,6 +128,7 @@ func (m TrustEdge) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 	// The secret has done its job; nothing further down needs to see it.
 	r.Header.Del(EdgeSecretHeader)
+	DropOriginToken(r.Header, edge)
 
 	address := ""
 	if known {
@@ -162,6 +163,37 @@ func (m TrustEdge) Handle(r *web.Request, next web.Next) *web.Response {
 	}
 
 	return web.WrapHandler(application)(r.WithHTTP(again))
+}
+
+// DropOriginToken takes the token of a private web container off a request
+// from the edge, and the header that names it off every request. The edge
+// adds the token to every request (edge.private_origin) and Scaleway passes
+// it on, so as a header that names a caller it kept every page off the edge
+// (BL-582). The edge writes it over whatever a visitor sent in that header,
+// so nothing of the visitor's is lost. Only with the edge secret, and never
+// a header the package needs further down.
+func DropOriginToken(header http.Header, edge bool) {
+	named := header.Get(OriginTokenHeader)
+	header.Del(OriginTokenHeader)
+	if !edge || !isTokenHeader(named) {
+		return
+	}
+	header.Del(named)
+}
+
+func isTokenHeader(name string) bool {
+	lower := strings.ToLower(name)
+	if name == "" || len(name) > 64 || lower == "cookie" || lower == "host" || lower == strings.ToLower(EdgeHostHeader) || strings.HasPrefix(lower, "x-forwarded-") || strings.HasPrefix(lower, "x-brewless-") {
+		return false
+	}
+	for i, c := range name {
+		letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		if !letter && (i == 0 || (c != '-' && (c < '0' || c > '9'))) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // RequireEdge is the global middleware that answers visitors only through
